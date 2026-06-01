@@ -1,0 +1,158 @@
+version: '3.9'
+
+networks:
+  cesizen_network:
+    driver: bridge
+
+volumes:
+  mysql_data:
+  caddy_data:
+  caddy_config:
+  api_vendor:
+  api_var:
+  frontend_vendor:
+  frontend_var:
+
+services:
+
+  # ─────────────────────────────────────────
+  # DATABASE — MySQL 8
+  # ─────────────────────────────────────────
+  db:
+    image: mysql:8.0
+    container_name: cesizen_db
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./mysql/init:/docker-entrypoint-initdb.d
+    networks:
+      - cesizen_network
+    ports:
+      - "3306:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "${MYSQL_USER}", "-p${MYSQL_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ─────────────────────────────────────────
+  # API — API Platform (Symfony)
+  # ─────────────────────────────────────────
+  api:
+    build:
+      context: ../cesizen-api
+      dockerfile: Dockerfile
+      target: ${APP_ENV:-dev}
+    container_name: cesizen_api
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV:-dev}
+      APP_SECRET: ${API_APP_SECRET}
+      DATABASE_URL: mysql://${MYSQL_USER}:${MYSQL_PASSWORD}@db:3306/${MYSQL_DATABASE}?serverVersion=8.0&charset=utf8mb4
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY}
+      JWT_PASSPHRASE: ${JWT_PASSPHRASE}
+      JWT_TTL: ${JWT_TTL:-3600}
+      CORS_ALLOW_ORIGIN: ${CORS_ALLOW_ORIGIN:-'^https?://(localhost|127\.0\.0\.1|10\.0\.2\.2)(:[0-9]+)?$'}
+    volumes:
+      # Sources montées (hot reload en dev)
+      - ../cesizen-api/src:/var/www/api/src:cached
+      - ../cesizen-api/config:/var/www/api/config:cached
+      - ../cesizen-api/templates:/var/www/api/templates:cached
+      - ../cesizen-api/migrations:/var/www/api/migrations:cached
+      - ../cesizen-api/public:/var/www/api/public:cached
+      # vendor et var dans des volumes nommés (pas écrasés par le montage)
+      - api_vendor:/var/www/api/vendor
+      - api_var:/var/www/api/var
+    ports:
+      - "8080:80"
+    networks:
+      - cesizen_network
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "php", "-r", "echo 'ok';"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # ─────────────────────────────────────────
+  # FRONTEND — Symfony + Twig
+  # ─────────────────────────────────────────
+  frontend:
+    build:
+      context: ../cesizen-frontend
+      dockerfile: Dockerfile
+      target: ${APP_ENV:-dev}
+    container_name: cesizen_frontend
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV:-dev}
+      APP_SECRET: ${FRONTEND_APP_SECRET}
+      API_BASE_URL: http://api
+      JWT_COOKIE_NAME: cesizen_jwt
+      JWT_COOKIE_SECURE: ${JWT_COOKIE_SECURE:-false}
+      DEFAULT_URI: ${DEFAULT_URI:-https://localhost}
+    volumes:
+      # Sources montées (hot reload en dev)
+      - ../cesizen-frontend/src:/var/www/frontend/src:cached
+      - ../cesizen-frontend/config:/var/www/frontend/config:cached
+      - ../cesizen-frontend/templates:/var/www/frontend/templates:cached
+      - ../cesizen-frontend/public:/var/www/frontend/public:cached
+      # vendor et var dans des volumes nommés
+      - frontend_vendor:/var/www/frontend/vendor
+      - frontend_var:/var/www/frontend/var
+    networks:
+      - cesizen_network
+    depends_on:
+      - api
+
+  # ─────────────────────────────────────────
+  # REVERSE PROXY — Caddy (HTTPS auto)
+  # ─────────────────────────────────────────
+  caddy:
+    image: caddy:2-alpine
+    container_name: cesizen_caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - cesizen_network
+    depends_on:
+      - api
+      - frontend
+
+  # ─────────────────────────────────────────
+  # PHPMYADMIN — UI BDD (dev uniquement)
+  # ─────────────────────────────────────────
+  phpmyadmin:
+    image: phpmyadmin:latest
+    container_name: cesizen_phpmyadmin
+    restart: unless-stopped
+    environment:
+      PMA_HOST: db
+      PMA_PORT: 3306
+      PMA_USER: ${MYSQL_USER}
+      PMA_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+    networks:
+      - cesizen_network
+    depends_on:
+      - db
+    profiles:
+      - dev

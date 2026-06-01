@@ -1,0 +1,64 @@
+# ─────────────────────────────────────────
+# CESIZen — Caddyfile
+# HTTPS automatique en production
+# ─────────────────────────────────────────
+
+{
+    # En dev, désactiver HTTPS auto et utiliser HTTP
+    # Commenter en production
+    local_certs
+    auto_https disable_redirects
+}
+
+# ─────────────────────────────────────────
+# API — api.localhost (dev) ou api.cesizen.fr (prod)
+# ─────────────────────────────────────────
+api.localhost {
+    reverse_proxy api:80 {
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+    }
+
+    log {
+        output stdout
+        format json
+        level INFO
+    }
+}
+
+# ─────────────────────────────────────────
+# FRONTEND — localhost (dev) ou cesizen.fr (prod)
+# ─────────────────────────────────────────
+localhost {
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "SAMEORIGIN"
+        X-XSS-Protection "1; mode=block"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com; script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com; img-src 'self' data: https:; frame-src https://www.youtube.com https://www.youtube-nocookie.com; media-src 'self' https:; connect-src 'self';"
+        -Server
+    }
+
+    reverse_proxy frontend:80 {
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+    }
+
+    log {
+        output stdout
+        format json
+        level INFO
+    }
+}
+
+# ─────────────────────────────────────────
+# PHPMYADMIN — phpmyadmin.localhost (dev seulement)
+# ─────────────────────────────────────────
+phpmyadmin.localhost {
+    reverse_proxy phpmyadmin:80
+}

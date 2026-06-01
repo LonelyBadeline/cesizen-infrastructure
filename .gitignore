@@ -1,0 +1,15 @@
+# Environnement (contient les secrets)
+.env
+!.env.example
+
+# Docker volumes locaux
+mysql_data/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+*.swp
