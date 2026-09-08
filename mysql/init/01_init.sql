@@ -1,11 +1,16 @@
 -- CESIZen — Init MySQL
--- Ce fichier est exécuté au premier démarrage du conteneur
+-- Exécuté automatiquement au premier démarrage du container
 
 SET NAMES utf8mb4;
 SET time_zone = '+00:00';
 
--- La base est créée par docker-compose via MYSQL_DATABASE
--- Ce script initialise les paramètres de sécurité
-
--- Forcer UTF8MB4 pour les emojis et caractères spéciaux
+-- Base principale
 ALTER DATABASE cesizen CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- Base de test (PHPUnit)
+CREATE DATABASE IF NOT EXISTS cesizen_test
+  CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;
+
+GRANT ALL PRIVILEGES ON cesizen_test.* TO 'cesizen'@'%';
+FLUSH PRIVILEGES;
